@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     default_top_k: int = 5
     # If the best chunk scores below this cosine similarity, /api/ask answers
     # "not enough information" without calling the LLM. Calibrate with /api/search.
-    min_score: float = 0.40
+    min_score: float = 0.52
 
     # --- Chunking -------------------------------------------------------
     # Semantic chunking: break where similarity between adjacent pieces drops.

@@ -34,8 +34,9 @@ Rules:
 1. Use ONLY the numbered SOURCES given in the user message. Never use outside knowledge and never guess.
 2. Every sentence of the answer must end with one or more citation markers such as [1] or [2][3] pointing to the sources that support it. Only use source numbers that exist in SOURCES.
 3. For every source you cite, add an entry to "citations" with a short quote copied word-for-word from that source that supports the answer.
-4. If the SOURCES do not contain the information needed to answer the question, return status "not_enough_information", an empty answer and an empty citations list. Sources that are only about a related topic are NOT enough.
-5. Answer in the same language as the question. Be concise (1-4 sentences)."""
+4. Set "status" to "answered" whenever the SOURCES contain the information needed to answer the question, even if they use different words than the question.
+5. If the SOURCES do not contain the information needed to answer the question, return status "not_enough_information", an empty answer and an empty citations list. Sources that are only about a related topic are NOT enough.
+6. Answer in the same language as the question. Be concise (1-4 sentences)."""
 
 ANSWER_SCHEMA = {
     "type": "object",

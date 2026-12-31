@@ -213,7 +213,7 @@ retrieved chunks (document, version, chunk, score, content; cited chunks highlig
 | File | Tenant | Title / version | Validity | Role in tests |
 |---|---|---|---|---|
 | `remote_work_policy_v2.pdf` | company-a | Remote Work Policy 2.0 | 2025-01-01 → 2027-12-31 | says "remote work", never "work from home" (TC1/TC2) |
-| `annual_leave_policy_v1.docx` | company-a | Annual Leave Policy 1.0 (14 days) | 2022-01-01 → 2026-12-31 | old version; dates still valid, so only versioning excludes it (TC4) |
+| `annual_leave_policy_v1.docx` | company-a | Annual Leave Policy 1.0 (14 days) | 2022-01-01 → 2027-12-31 | old version; dates still valid, so only versioning excludes it (TC4) |
 | `annual_leave_policy_v2.pdf` | company-a | Annual Leave Policy 2.0 (18 days) | 2025-01-01 → 2027-12-31 | current version (TC4) |
 | `business_travel_expense_policy.docx` | company-a | Business Travel and Expense Policy 1.0 | 2024-07-01 → 2027-12-31 | table parsing; "remote project sites" + "site allowance" trap (TC6/TC8) |
 | `information_security_policy.pdf` | company-a | Information Security Policy 1.0 | 2024-01-01 → 2027-12-31 | overlaps with remote work (VPN, lost devices) |
@@ -225,59 +225,115 @@ No document covers dress code or maternity leave (TC3).
 ## 8. Semantic vs structure-based chunking
 
 Method: `python scripts/compare_chunking.py` runs 15 questions with a known answer (document + phrase) through
-`/api/search` for both chunk sets and reports Hit@1, Hit@3, MRR@5, scores and chunk statistics →
-`reports/chunking_comparison.md`.
+`/api/search` for both chunk sets → [`reports/chunking_comparison.md`](reports/chunking_comparison.md).
 
-How the two strategies differ:
-- Policy documents already have one topic per heading, so structure-based chunks often match topics well; semantic
-  chunking can merge two short related sections (e.g. *Requesting Remote Days* + *Working Hours*) or split a section
-  whose sentences use different vocabulary.
-- Bigger chunks "dilute" the embedding: a chunk mixing several topics has a lower score for each of them.
-- Semantic chunking costs one extra embedding call per piece at ingestion time.
-- Semantic chunking adapts to documents without headings (e.g. PDFs where heading detection fails); structure-based
-  chunking depends on headings being detected.
+| Metric | Semantic | Structure-based |
+|---|---|---|
+| Hit@1 (right chunk ranked first) | 14/15 | 14/15 |
+| Hit@3 | 15/15 | 15/15 |
+| MRR@5 | 0.967 | 0.967 |
+| Mean score of the right chunk | 0.704 | 0.701 |
+| Mean length of the top-1 chunk | 305 chars | 262 chars |
+| Chunks for the 4 current company-a documents | 20 | 24 |
+
+Observations:
+- **It is a tie on this data.** Both strategies miss the same question at rank 1 ("Do I need my manager's approval before
+  working remotely?", right chunk at rank 2). For 8 of the 15 questions the right chunk has the same score in both sets,
+  because short policy documents with one topic per heading are cut at the same places.
+- **Semantic chunking merged sections.** In the Remote Work Policy, sections 2-4 (*Eligibility*, *Number of Remote Days*,
+  *Requesting Remote Days*) became one chunk of 771 characters. "How many days per week can I work from home?" scores
+  0.641 on it, against 0.699 on the 244-character structure chunk that only covers the number of days.
+- **Semantic chunking also cut a section in two, and that helped.** The expense-claims section was split before "Alcohol is
+  not reimbursed": the 175-character semantic chunk scores 0.723 for "Is alcohol reimbursed on business trips?", the
+  392-character structure chunk only 0.579.
+- **The common factor is focus, not the method:** in both cases the chunk that covers fewer topics gets the higher score. A long
+  chunk "dilutes" its embedding. Here it changed the scores but not the ranks.
+- **Cost and robustness:** semantic chunking needs one extra embedding per piece at ingestion time; structure-based chunking
+  needs none, but depends on headings being detected (heuristic for PDFs).
+
+Conclusion: for well-structured policies like these, structure-based chunking is as good and cheaper. Semantic chunking is
+the safer choice for documents without reliable headings. 15 questions on 4 short documents is a small sample, so a
+difference of one question would not be conclusive either.
 
 ## 9. Test results TC1-TC8
 
-Run `python scripts/run_test_cases.py` (and `--method structure`) → `reports/test_results_<method>.md` with the
-top chunks, scores, answers, citations and automatic checks (PASS / FAIL, or REVIEW where a human judgement is
-needed).
+Run `python scripts/run_test_cases.py` (and `--method structure`) → full evidence (top chunks, scores, answers, citations) in
+[`reports/test_results_semantic.md`](reports/test_results_semantic.md) and
+[`reports/test_results_structure.md`](reports/test_results_structure.md). Settings: `qwen3:4b-instruct`, temperature 0, top-k 5,
+`MIN_SCORE` 0.52. Scores below are for semantic chunks; the automatic checks give the same results for both methods.
 
 **Diagnosis rule:** first look at the retrieved chunks, then at the answer.
 Right chunk not in top-k → **retrieval** error (chunking, embedding, filter, top-k). Right chunk retrieved but
 wrong/unsupported answer or citation → **generation** error (prompt, model). `query_logs` keeps both
 `retrieved_chunk_ids` and `llm_raw_output` for this.
 
-| # | Scenario | Expected |
-|---|---|---|
-| TC1 | "How many days per week can I work from home?" (doc says "remote work") | Remote Work chunk retrieved; answer "2 days" with citation |
-| TC2 | `/api/search` with the TC1 question | top 3 with scores + explanation |
-| TC3 | "What is the dress code for client meetings?" / "How many weeks of maternity leave can I take?" | not enough information (stopped by the score gate or by the LLM) |
-| TC4 | Annual leave question with v1.0 **and** v2.0 selected | only v2.0 used (18 days) |
-| TC5 | Same question as company-b (request also contains a company-a document id) | no company-a chunks; answer 4 days |
-| TC6 | Only the Travel policy selected, annual leave question | no Annual Leave chunks; not enough information |
-| TC7 | Check every citation of TC1/TC4/TC5/hotel question | each points to a retrieved chunk that supports the claim |
-| TC8 | "Is there an allowance for working remotely?" (and 2 other candidates) | a case where the most similar chunk is wrong |
+| # | Scenario | Expected | Result | Diagnosis |
+|---|---|---|---|---|
+| TC1 | "How many days per week can I work from home?" (doc says "remote work") | Remote Work chunk retrieved; answer "2 days" with citation | **Pass** - "Up to two (2) days per week", cites Remote Work Policy v2.0 | Retrieval: right chunk at rank 1 (0.641). Generation: correct, quote verified |
+| TC2 | `/api/search` with the TC1 question | top 3 with scores + explanation | **Pass** - 0.641, 0.617, 0.573, all from the Remote Work Policy | Explained below |
+| TC3 | "What is the dress code for client meetings?" / "How many weeks of maternity leave can I take?" | not enough information | **Pass** - both refused | Stopped by the score gate (0.422 and 0.480 < 0.52); the LLM was not called |
+| TC4 | Annual leave question with v1.0 **and** v2.0 selected | only v2.0 used (18 days) | **Pass** - 18 days, all chunks from v2.0 | v1.0 is `superseded`. Its dates are still valid, so the version rule alone excludes it |
+| TC5 | Same question as company-b (request also contains a company-a document id) | no company-a chunks; answer 4 days | **Pass** - 4 days, only company-b chunks | The tenant filter in the SQL query ignores the foreign document id; company-a asking for company-b's document gets 0 chunks |
+| TC6 | Only the Travel policy selected, annual leave question | no Annual Leave chunks; not enough information | **Pass** - only Travel chunks, refused | Document filter works; best score 0.424, stopped by the score gate |
+| TC7 | Check every citation of TC1/TC4/TC5/hotel question | each points to a retrieved chunk that supports the claim | **Pass** - 4/4 citations | Checked by reading, see below, including a weak case outside this set |
+| TC8 | "Is there an allowance for working remotely?" | a case where the most similar chunk is wrong | **Found** - top-1 is the wrong chunk (0.677), right chunk at rank 2 (0.664) | Retrieval ranking error; the LLM recovers because top-k is 5. See below |
 
 **TC2 - why semantic search finds the chunk although the words differ:**
-the question and the chunk share few words ("days", "week", "work") and the key phrase differs ("work from home" vs
-"work remotely"). A keyword search would rank by shared words; the embedding model instead maps both texts to vectors by
-*meaning*. During training it saw "work from home", "WFH", "remote work" in the same contexts, so their vectors are
-close and the cosine similarity of the question and the chunk is high, higher than for chunks that share words
-but not meaning.
 
-**TC8 - failure mode of similarity:** similarity measures "same topic / same words",
-not "answers the question". Candidates designed into the sample set:
-- *"Is there an allowance for working remotely?"* - the Travel policy's "remote project sites … site allowance of SGD 50
-  per day" shares "remote" and "allowance" with the question, but the right answer is the Remote Work Policy's
-  "internet allowance of SGD 30 per month".
-- *"Which employees are not allowed to work remotely?"* - negation: embeddings largely ignore "not", so the chunk saying
-  who **may** work remotely can outrank the eligibility chunk.
-- *"Can I work remotely from Vietnam for a whole month?"* - the general "two days per week" chunk can outrank the
-  specific "overseas: max ten working days per year" chunk.
+| Rank | Chunk | Score | Words shared with the question |
+|---|---|---|---|
+| 1 | Remote Work Policy - Eligibility / Number of Remote Days / Requesting | 0.641 | days, week, work |
+| 2 | Remote Work Policy - Working Remotely from Overseas | 0.617 | days |
+| 3 | Remote Work Policy - Working Hours and Availability | 0.573 | none |
+| 7 | Annual Leave Policy - Annual Leave Entitlement | 0.455 | days |
+| 12 | Business Travel and Expense Policy - Scope | 0.351 | work |
 
-Possible fixes: re-ranking with a cross-encoder, hybrid search (BM25 + vectors), smaller chunks, larger top-k
-(the LLM may still pick the right chunk), or metadata (section headings) in the chunk text.
+The document never says "work from home"; it says "work remotely". The embedding model maps both texts to vectors by
+*meaning*, and texts used in the same contexts ("work from home", "remote work") get close vectors. Rank 3 is the clearest
+proof: it shares **no** content word with the question, yet it scores higher than the Annual Leave and Travel chunks, which do
+share words. A keyword search would have ordered them the other way round.
+
+**TC7 - does each cited chunk support its claim?**
+
+| Case | Claim | Quote in the cited chunk | Supports it? |
+|---|---|---|---|
+| TC1 | up to 2 days per week | "Eligible employees may work remotely for up to two (2) days per week." | Yes |
+| TC4 | 18 days, +1 per 2 years of service, max. 24; part-time pro-rated | the full entitlement paragraph of v2.0 | Yes |
+| TC5 | up to 4 days per week (company-b) | "Company B employees may work remotely for up to four (4) days per week." | Yes |
+| Hotel | SGD 200 per night in Southeast Asia | "Item: Hotel per night; Singapore: SGD 250; Southeast Asia: SGD 200; …" | Yes |
+
+A verified quote is not proof of a correct answer. For "Can I fly business class to London?" the quote is real ("Business class is
+*allowed* for flights of six (6) hours or longer with approval from the Finance Director"), but the answer says such flights
+"*require* business class" and gives London being outside Southeast Asia as a reason, which the policy does not say about
+flights. Retrieval was right, so this is a **generation** error, and the automatic quote check does not catch it.
+
+**TC8 - failure mode of similarity:** similarity measures "same topic / same words", not "answers the question".
+
+| Question | Top-1 (wrong) | Right chunk (rank 2) |
+|---|---|---|
+| "Is there an allowance for working remotely?" | *Working Remotely from Overseas* 0.677 | *Equipment and Internet Allowance* (SGD 30 per month) 0.664 |
+| "Do I need my manager's approval before working remotely?" | *Working Remotely from Overseas* 0.733 (needs **HR** approval) | chunk with *Requesting Remote Days* (needs **line manager** approval) 0.661 |
+
+The overseas chunk is short and almost entirely about "working remotely", so it is very close to any question containing that
+phrase. The word that decides the answer ("allowance", "manager") weighs too little in one vector for the whole chunk. The
+same happens with structure-based chunks. In both cases the LLM still answered correctly from rank 2; with `top_k = 1` it
+would never have seen the right chunk.
+
+Two other questions were expected to fail but did not: "Which employees are not allowed to work remotely?" (right chunk first,
+but only by 0.6099 to 0.6092) and "Can I work remotely from Vietnam for a whole month?" (right chunk first).
+
+Possible fixes: re-ranking the top-k with a cross-encoder (reads question and chunk together), or hybrid search (BM25 +
+vectors) so that a rare word like "allowance" counts more. A larger top-k only hides the problem: the LLM has to pick.
+
+**A real generation error found while testing:** in the first run every answerable question returned "not enough information",
+although the right chunk was at rank 1. `llm_raw_output` showed a correct answer with a correct quote, but
+`"status": "not_enough_information"`. The system prompt explained when to use that status and never when to use `answered`.
+One added prompt rule fixed it:
+
+| Prompt | Answerable questions answered | Unanswerable questions refused |
+|---|---|---|
+| Before | 0/15 | 6/6 |
+| After | 15/15 | 6/6 |
 
 ## 10. How to run
 
@@ -328,7 +384,7 @@ python scripts/compare_chunking.py              # -> reports/chunking_comparison
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `qwen3-embedding:0.6b` / `1024` | change both together, then reset the DB |
 | `QUERY_INSTRUCTION` | Qwen3 retrieval instruction | empty for models without instructions |
 | `CHAT_MODEL` | `qwen3:4b-instruct` | |
-| `MIN_SCORE` | `0.40` | score gate for "not enough information" - calibrate with `/api/search` |
+| `MIN_SCORE` | `0.52` | score gate for "not enough information" - calibrate with `/api/search` |
 | `DEFAULT_TOP_K` | `5` | |
 | `SEMANTIC_THRESHOLD_TYPE` | `percentile` | or `absolute` (uses `SEMANTIC_SIMILARITY_THRESHOLD`) |
 | `SEMANTIC_BREAKPOINT_PERCENTILE` | `25` | lowest 25% adjacent similarities become breakpoints |
@@ -338,9 +394,12 @@ python scripts/compare_chunking.py              # -> reports/chunking_comparison
 
 Changing chunking settings only affects documents uploaded afterwards (`seed_sample_docs.py --reset` re-ingests).
 
-**Calibrating `MIN_SCORE`:** run `/api/search` for answerable questions (TC1, TC4) and unanswerable ones (TC3) and put the
-threshold between the best scores of the two groups. Too high → correct answers are refused; too low → the LLM sees
-irrelevant chunks (it can still refuse, which is the second safety layer).
+**Calibrating `MIN_SCORE`:** run `/api/search` for answerable and unanswerable questions and put the threshold between the best
+scores of the two groups. Measured here with 20 answerable and 7 unanswerable questions, for both chunking methods: the
+lowest answerable score is 0.565, and the unanswerable ones are at most 0.497, except one. With 0.52 no answerable question is
+blocked, and 6 of 7 unanswerable ones are refused without an LLM call (only 1 of 7 with the first value, 0.40). The exception,
+"How many sick leave days do I get per year?" (0.648, close to the annual leave chunk), passes the gate and is refused by the
+LLM, which is the second safety layer. Re-calibrate after changing the embedding model or the documents.
 
 ### Troubleshooting
 
@@ -356,7 +415,8 @@ irrelevant chunks (it can still refuse, which is the second safety layer).
 - No OCR: scanned PDFs are rejected. PDF heading detection is heuristic.
 - Deleting the current version does not re-activate the previous one (re-upload it instead).
 - Versions are grouped by title; renaming a document between versions creates a new document.
-- The quote check verifies the quote exists in the chunk, not that it logically supports the claim (TC7 needs a human check).
+- The quote check verifies the quote exists in the chunk, not that it logically supports the claim (see the London example in TC7).
+- The model sometimes leaves out the inline `[n]` marker; the citation is then only in the `citations` list (e.g. TC1 with semantic chunks).
 - No authentication: the tenant header is trusted (simulation, as required by the assignment).
 
 ## Project layout

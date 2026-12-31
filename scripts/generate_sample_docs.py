@@ -81,7 +81,7 @@ DOCS = [
         "valid_from": "2022-01-01",
         # Issued with a long validity, but replaced early by v2.0. Its dates are still "valid",
         # so only the versioning rule (status = expired) keeps it out of retrieval (TC4).
-        "valid_to": "2026-12-31",
+        "valid_to": "2027-12-31",
         "subtitle": "Company A - Human Resources. Version 1.0, valid from 1 January 2022.",
         "sections": [
             ("1. Annual Leave Entitlement", [

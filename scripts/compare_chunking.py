@@ -137,10 +137,7 @@ def main() -> None:
                          f"{md_escape(shorten(c['content'], 90))} |")
         lines.append("")
 
-    lines += ["## Observations (write your own)", "",
-              "- Which strategy ranks the right chunk first more often, and why?",
-              "- Are semantic chunks merging several sections (or cutting one section in two)?",
-              "- Do larger chunks get higher or lower scores? (a long chunk dilutes its embedding)", ""]
+    lines += ["Observations: see README section 8.", ""]
 
     REPORTS_DIR.mkdir(exist_ok=True)
     out = REPORTS_DIR / "chunking_comparison.md"

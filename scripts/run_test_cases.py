@@ -215,7 +215,7 @@ def main() -> None:
             points = chunk is not None and chunk["chunk_id"] == c["chunk_id"]
             rows7.append(f"| {name} | [{c['marker']}] {md_escape(c['document_title'])} v{c['version']} | "
                          f"{'yes' if points else 'NO'} | {c['quote_verified']} | "
-                         f"{md_escape(shorten(chunk['content'] if chunk else '', 160))} | _fill in_ |")
+                         f"{md_escape(shorten(chunk['content'] if chunk else '', 160))} | see README section 9 |")
         checks7.append((f"{name}: every citation points to a retrieved chunk", citations_valid(r)))
         checks7.append((f"{name}: every quote is found in its cited chunk",
                         all(c["quote_verified"] is True for c in r["citations"]) if r["citations"] else None))

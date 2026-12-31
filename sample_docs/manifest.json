@@ -1,0 +1,50 @@
+[
+  {
+    "file": "remote_work_policy_v2.pdf",
+    "tenant": "company-a",
+    "title": "Remote Work Policy",
+    "version": "2.0",
+    "valid_from": "2025-01-01",
+    "valid_to": "2027-12-31"
+  },
+  {
+    "file": "annual_leave_policy_v1.docx",
+    "tenant": "company-a",
+    "title": "Annual Leave Policy",
+    "version": "1.0",
+    "valid_from": "2022-01-01",
+    "valid_to": "2027-12-31"
+  },
+  {
+    "file": "annual_leave_policy_v2.pdf",
+    "tenant": "company-a",
+    "title": "Annual Leave Policy",
+    "version": "2.0",
+    "valid_from": "2025-01-01",
+    "valid_to": "2027-12-31"
+  },
+  {
+    "file": "business_travel_expense_policy.docx",
+    "tenant": "company-a",
+    "title": "Business Travel and Expense Policy",
+    "version": "1.0",
+    "valid_from": "2024-07-01",
+    "valid_to": "2027-12-31"
+  },
+  {
+    "file": "information_security_policy.pdf",
+    "tenant": "company-a",
+    "title": "Information Security Policy",
+    "version": "1.0",
+    "valid_from": "2024-01-01",
+    "valid_to": "2027-12-31"
+  },
+  {
+    "file": "company_b_remote_work_policy.docx",
+    "tenant": "company-b",
+    "title": "Remote Work Policy",
+    "version": "1.0",
+    "valid_from": "2025-01-01",
+    "valid_to": "2027-12-31"
+  }
+]

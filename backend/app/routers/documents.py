@@ -92,6 +92,8 @@ def get_document_chunks(
     chunks = []
     for row in rows:
         embedding = row.pop("embedding")
+        if hasattr(embedding, "to_list"):  # newer pgvector returns Vector, older returns ndarray
+            embedding = embedding.to_list()
         chunks.append({
             **row,
             "embedding_dim": len(embedding),
